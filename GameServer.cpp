@@ -54,6 +54,7 @@ void GameServer::stop()
 
 void GameServer::startGame()
 {
+    if (m_inGame) return; // 遊戲進行中再按「開始遊戲」不做任何事
     if (m_clients.size() < 2) {
         broadcastChat(QStringLiteral("系統"), QStringLiteral("至少需要 2 位玩家才能開始遊戲！"),
                       Protocol::ChatKind::System);
@@ -71,19 +72,19 @@ void GameServer::startGame()
 
 void GameServer::startNextRound()
 {
-    if (m_clients.size() < 2) {
-        m_inGame = false;
-        m_inRound = false;
-        broadcastChat(QStringLiteral("系統"), QStringLiteral("人數不足，遊戲結束。"),
-                      Protocol::ChatKind::System);
-        return;
-    }
-    if (m_roundIndex >= m_totalRounds) {
+    // 人數不足或回合打完：結束遊戲（兩種情況都要送 GameEnd，客戶端才會解除鎖定）
+    if (m_clients.size() < 2 || m_roundIndex >= m_totalRounds) {
         m_inGame = false;
         m_inRound = false;
         m_roundTimer.stop();
+        for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+            it.value().isDrawer = false; // 計分板不再顯示 [畫家]
+        }
+        broadcastPlayerList();
         broadcast(PacketCodec::encode(Protocol::PacketType::GameEnd, {}));
-        broadcastChat(QStringLiteral("系統"), QStringLiteral("遊戲結束！最終分數已顯示於右側計分板。"),
+        broadcastChat(QStringLiteral("系統"),
+                      m_clients.size() < 2 ? QStringLiteral("人數不足，遊戲結束。")
+                                           : QStringLiteral("遊戲結束！最終分數已顯示於右側計分板。"),
                       Protocol::ChatKind::System);
         return;
     }
@@ -109,14 +110,7 @@ void GameServer::startNextRound()
     broadcastPlayerList();
 
     // 廣播回合開始（只含提示：字數與類別）
-    QByteArray startPayload;
-    QDataStream out(&startPayload, QIODevice::WriteOnly);
-    out.setVersion(Protocol::kStreamVersion);
-    out << m_roundIndex << m_totalRounds
-        << m_clients[m_currentDrawer].id
-        << QStringLiteral("%1 個字 / %2").arg(m_currentWord.text.size()).arg(m_currentWord.category)
-        << m_timeLeft;
-    broadcast(PacketCodec::encode(Protocol::PacketType::RoundStart, startPayload));
+    broadcast(roundStartPacket());
 
     // 只傳送完整答案給畫家（防劇透）
     QByteArray wordPayload;
@@ -131,6 +125,20 @@ void GameServer::startNextRound()
                   Protocol::ChatKind::System);
 
     m_roundTimer.start();
+}
+
+// 回合開始封包：回合數、總回合、畫家 id、提示、剩餘秒數
+// （回合開始時廣播給全員，中途加入的玩家也會單獨收到一份）
+QByteArray GameServer::roundStartPacket()
+{
+    QByteArray payload;
+    QDataStream out(&payload, QIODevice::WriteOnly);
+    out.setVersion(Protocol::kStreamVersion);
+    out << m_roundIndex << m_totalRounds
+        << m_clients[m_currentDrawer].id
+        << QStringLiteral("%1 個字 / %2").arg(m_currentWord.text.size()).arg(m_currentWord.category)
+        << m_timeLeft;
+    return PacketCodec::encode(Protocol::PacketType::RoundStart, payload);
 }
 
 void GameServer::endCurrentRound(const QString &reason)
@@ -201,6 +209,7 @@ void GameServer::onClientDisconnected()
     const bool wasDrawer = (socket == m_currentDrawer);
     const ClientInfo info = m_clients.take(socket);
     m_order.removeAll(socket);
+    m_guessedPlayers.remove(socket); // 避免留下已刪除的 socket 指標
     if (info.codec) info.codec->deleteLater();
     socket->deleteLater();
 
@@ -208,8 +217,9 @@ void GameServer::onClientDisconnected()
                   Protocol::ChatKind::System);
     broadcastPlayerList();
 
-    if (m_inRound && wasDrawer) {
-        endCurrentRound(QStringLiteral("畫家離線"));
+    // 畫家離開，或剩下的人都已經猜中 → 結束本回合
+    if (m_inRound && (wasDrawer || m_guessedPlayers.size() >= m_clients.size() - 1)) {
+        endCurrentRound(wasDrawer ? QStringLiteral("畫家離線") : QStringLiteral("玩家離線"));
     }
 }
 
@@ -232,52 +242,52 @@ void GameServer::handlePacket(QTcpSocket *sender, Protocol::PacketType type, con
         out.setVersion(Protocol::kStreamVersion);
         out << info.id << static_cast<quint8>(m_inGame ? Protocol::GameMode::DrawGuess : Protocol::GameMode::FreeBoard);
         sender->write(PacketCodec::encode(Protocol::PacketType::JoinAck, ack));
+        if (m_inRound) sender->write(roundStartPacket()); // 中途加入：告訴他現在是誰在畫
 
         broadcastChat(QStringLiteral("系統"), QStringLiteral("%1 加入了房間").arg(info.nickname),
                       Protocol::ChatKind::System);
         broadcastPlayerList();
         break;
     }
-    case Protocol::PacketType::Stroke: {
-        // 遊戲進行中，只允許當前畫家送出筆畫
-        if (m_inRound && sender != m_currentDrawer) return;
-        broadcast(PacketCodec::encode(Protocol::PacketType::Stroke, payload), sender);
+    case Protocol::PacketType::Stroke:
+    case Protocol::PacketType::Clear:
+        // 遊戲中只有「回合進行中的畫家」能畫（回合之間的 3 秒誰都不能畫）
+        if (m_inGame && !(m_inRound && sender == m_currentDrawer)) return;
+        // 轉發給其他人；送出的人自己已經畫好 / 清空了
+        broadcast(PacketCodec::encode(type, payload), sender);
         break;
-    }
-    case Protocol::PacketType::Clear: {
-        if (m_inRound && sender != m_currentDrawer) return;
-        broadcast(PacketCodec::encode(Protocol::PacketType::Clear, {}));
-        break;
-    }
     case Protocol::PacketType::Chat: {
         QString text;
         in >> text;
         text = text.trimmed();
         if (text.isEmpty()) return;
 
-        // 作畫中：檢查是否猜中（防劇透）
-        if (m_inRound && sender != m_currentDrawer && !m_guessedPlayers.contains(sender)) {
-            if (text.compare(m_currentWord.text, Qt::CaseInsensitive) == 0) {
-                m_guessedPlayers.insert(sender);
-                const int guessScore = 50 + (50 * m_timeLeft) / 60;
-                info.score += guessScore;
-                if (m_currentDrawer && m_clients.contains(m_currentDrawer)) {
-                    m_clients[m_currentDrawer].score += 20;
-                }
-                broadcastChat(QStringLiteral("系統"),
-                              QStringLiteral("%1 猜中了答案！（+%2 分）").arg(info.nickname).arg(guessScore),
-                              Protocol::ChatKind::Correct);
-                broadcastPlayerList();
+        if (m_inRound) {
+            // 畫家在作畫中不可在聊天室打字透露答案
+            if (sender == m_currentDrawer) return;
 
-                // 如果非畫家全員都猜中，提前結束回合
-                if (m_guessedPlayers.size() >= m_clients.size() - 1) {
-                    endCurrentRound(QStringLiteral("全員猜中"));
+            // 含有答案的訊息一律不轉發（防劇透，包括已經猜中的人再打一次）
+            if (text.contains(m_currentWord.text, Qt::CaseInsensitive)) {
+                // 完全猜中、而且之前還沒猜中過 → 加分
+                if (text.compare(m_currentWord.text, Qt::CaseInsensitive) == 0
+                    && !m_guessedPlayers.contains(sender)) {
+                    m_guessedPlayers.insert(sender);
+                    const int guessScore = 50 + (50 * m_timeLeft) / 60;
+                    info.score += guessScore;
+                    m_clients[m_currentDrawer].score += 20;
+                    broadcastChat(QStringLiteral("系統"),
+                                  QStringLiteral("%1 猜中了答案！（+%2 分）").arg(info.nickname).arg(guessScore),
+                                  Protocol::ChatKind::Correct);
+                    broadcastPlayerList();
+
+                    // 如果非畫家全員都猜中，提前結束回合
+                    if (m_guessedPlayers.size() >= m_clients.size() - 1) {
+                        endCurrentRound(QStringLiteral("全員猜中"));
+                    }
                 }
-                return; // 不轉發原答案訊息
+                return;
             }
         }
-        // 畫家在作畫中不可在聊天室打字透露答案
-        if (m_inRound && sender == m_currentDrawer) return;
 
         broadcastChat(info.nickname, text, Protocol::ChatKind::Normal);
         break;
@@ -299,8 +309,9 @@ void GameServer::broadcast(const QByteArray &packet, QTcpSocket *exclude)
 void GameServer::broadcastPlayerList()
 {
     QVector<Protocol::PlayerInfo> list;
-    for (auto it = m_clients.constBegin(); it != m_clients.constEnd(); ++it) {
-        list.append({it.value().id, it.value().nickname, it.value().score, it.value().isDrawer});
+    for (QTcpSocket *s : m_order) { // 照加入順序排，計分板才不會亂跳
+        const ClientInfo &c = m_clients[s];
+        list.append({c.id, c.nickname, c.score, c.isDrawer});
     }
     QByteArray payload;
     QDataStream out(&payload, QIODevice::WriteOnly);

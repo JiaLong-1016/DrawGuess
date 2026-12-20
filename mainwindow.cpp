@@ -178,17 +178,26 @@ void MainWindow::connectSignals()
                 m_chatInput->setEnabled(!isDrawer);
                 m_chatInput->setPlaceholderText(isDrawer ? QStringLiteral("畫家不可輸入答案")
                                                          : QStringLiteral("輸入你的答案..."));
-                m_gameInfoLabel->setText(QStringLiteral("第 %1/%2 回合 | %3 秒 | 提示：%4")
-                                             .arg(round).arg(total).arg(timeLeft).arg(hint));
+                // 秒數只顯示在視窗標題（每秒更新），這裡不放秒數以免顯示舊的數字
+                m_gameInfoLabel->setText(QStringLiteral("第 %1/%2 回合 | 提示：%3")
+                                             .arg(round).arg(total).arg(hint));
+                setWindowTitle(QStringLiteral("你畫我猜 - 剩餘 %1 秒").arg(timeLeft));
             });
 
     connect(m_client, &NetworkClient::wordReceived, this, [this](const QString &word) {
-        m_gameInfoLabel->setText(QStringLiteral("【你是畫家】題目：%1").arg(word));
+        // 接在回合資訊後面，不要蓋掉
+        m_gameInfoLabel->setText(m_gameInfoLabel->text() + QStringLiteral(" | 【你是畫家】題目：%1").arg(word));
     });
 
     connect(m_client, &NetworkClient::tickReceived, this, [this](int timeLeft) {
         // 更新視窗標題顯示秒數，簡單清楚不閃爍
         setWindowTitle(QStringLiteral("你畫我猜 - 剩餘 %1 秒").arg(timeLeft));
+    });
+
+    // 回合結束到下一回合開始的 3 秒內，誰都不能畫
+    connect(m_client, &NetworkClient::roundEnded, this, [this]() {
+        m_canvas->setDrawingEnabled(false);
+        m_clearBtn->setEnabled(false);
     });
 
     connect(m_client, &NetworkClient::gameEnded, this, [this]() {

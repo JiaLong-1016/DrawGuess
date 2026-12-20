@@ -53,6 +53,7 @@ private:
     void initWordBank();
     void startNextRound();
     void endCurrentRound(const QString &reason);
+    QByteArray roundStartPacket();
 
     QTcpServer m_server;
     QHash<QTcpSocket*, ClientInfo> m_clients;
