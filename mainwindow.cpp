@@ -1,5 +1,4 @@
 #include "mainwindow.h"
-#include "ui_mainwindow.h"
 #include "CanvasWidget.h"
 #include "GameServer.h"
 #include "NetworkClient.h"
@@ -19,11 +18,9 @@
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
-    , ui(new Ui::MainWindow)
     , m_server(new GameServer(this))
     , m_client(new NetworkClient(this))
 {
-    ui->setupUi(this);
     setWindowTitle(QStringLiteral("多人連線互動白板 - DrawGuess"));
     setFixedSize(1280, 720);
 
@@ -31,14 +28,8 @@ MainWindow::MainWindow(QWidget *parent)
     connectSignals();
 }
 
-MainWindow::~MainWindow()
-{
-    delete ui;
-}
-
 void MainWindow::setupUiLayout()
 {
-
     auto *central = new QWidget(this);
     auto *rootLayout = new QVBoxLayout(central);
     rootLayout->setContentsMargins(10, 10, 10, 10);

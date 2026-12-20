@@ -12,7 +12,6 @@ public:
     explicit NetworkClient(QObject *parent = nullptr);
 
     void connectToServer(const QString &host, quint16 port, const QString &nickname);
-    void disconnectFromServer();
     bool isConnected() const { return m_socket.state() == QAbstractSocket::ConnectedState; }
     quint32 playerId() const { return m_playerId; }
 

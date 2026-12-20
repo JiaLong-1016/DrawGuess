@@ -13,17 +13,12 @@ class QSlider;
 class QListWidget;
 class QTextBrowser;
 
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
-
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
-    ~MainWindow() override;
 
 private slots:
     void onHostClicked();
@@ -45,7 +40,6 @@ private:
     void connectSignals();
     QString localIpAddress() const;
 
-    Ui::MainWindow *ui;
     GameServer *m_server;
     NetworkClient *m_client;
 

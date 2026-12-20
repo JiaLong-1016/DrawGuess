@@ -10,7 +10,6 @@ qt_add_executable(DrawGuess
     main.cpp
     mainwindow.cpp
     mainwindow.h
-    mainwindow.ui
     Protocol.h
     PacketCodec.h
     PacketCodec.cpp
@@ -28,16 +27,3 @@ target_link_libraries(DrawGuess
         Qt::Widgets
         Qt::Network
 )
-
-install(TARGETS DrawGuess
-    BUNDLE  DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
-
-qt_generate_deploy_app_script(
-    TARGET DrawGuess
-    OUTPUT_SCRIPT deploy_script
-    NO_UNSUPPORTED_PLATFORM_ERROR
-)
-install(SCRIPT ${deploy_script})

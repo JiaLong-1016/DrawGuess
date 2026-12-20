@@ -39,10 +39,9 @@ void PacketCodec::feed(const QByteArray &data)
 
         const quint32 bodySize = qFromBigEndian<quint32>(m_buffer.constData());
 
-        // 防呆：異常長度直接視為壞包並清空
+        // 防呆：長度不合理代表資料壞掉了，整個緩衝區丟掉
         if (bodySize < 1 || bodySize > Protocol::kMaxPacketSize) {
             m_buffer.clear();
-            emit protocolError(QStringLiteral("收到異常封包長度：%1").arg(bodySize));
             return;
         }
 

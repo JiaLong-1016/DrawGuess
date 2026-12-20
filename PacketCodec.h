@@ -20,7 +20,6 @@ public:
 
 signals:
     void packetReady(Protocol::PacketType type, const QByteArray &payload);
-    void protocolError(const QString &reason);
 
 private:
     QByteArray m_buffer;

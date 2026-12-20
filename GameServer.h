@@ -16,8 +16,6 @@ public:
     explicit GameServer(QObject *parent = nullptr);
 
     bool startListen(quint16 port = 5555);
-    void stop();
-    bool isRunning() const { return m_server.isListening(); }
 
     // 房主點擊「開始遊戲」時呼叫
     void startGame();

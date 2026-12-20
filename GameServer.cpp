@@ -37,21 +37,6 @@ bool GameServer::startListen(quint16 port)
     return ok;
 }
 
-void GameServer::stop()
-{
-    m_roundTimer.stop();
-    m_inGame = false;
-    m_inRound = false;
-    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
-        it.key()->disconnectFromHost();
-        it.key()->deleteLater();
-        it.value().codec->deleteLater();
-    }
-    m_clients.clear();
-    m_order.clear();
-    m_server.close();
-}
-
 void GameServer::startGame()
 {
     if (m_inGame) return; // 遊戲進行中再按「開始遊戲」不做任何事
@@ -240,7 +225,7 @@ void GameServer::handlePacket(QTcpSocket *sender, Protocol::PacketType type, con
         QByteArray ack;
         QDataStream out(&ack, QIODevice::WriteOnly);
         out.setVersion(Protocol::kStreamVersion);
-        out << info.id << static_cast<quint8>(m_inGame ? Protocol::GameMode::DrawGuess : Protocol::GameMode::FreeBoard);
+        out << info.id;
         sender->write(PacketCodec::encode(Protocol::PacketType::JoinAck, ack));
         if (m_inRound) sender->write(roundStartPacket()); // 中途加入：告訴他現在是誰在畫
 

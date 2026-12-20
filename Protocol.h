@@ -20,7 +20,7 @@ constexpr QDataStream::Version kStreamVersion = QDataStream::Qt_6_5;
 // 封包類型代碼（1 byte）
 enum class PacketType : quint8 {
     Join           = 0x01, // C -> S：暱稱
-    JoinAck        = 0x02, // S -> C：分配的 playerId, mode, state
+    JoinAck        = 0x02, // S -> C：分配的 playerId
     PlayerList     = 0x03, // S -> 全員：玩家列表
     Stroke         = 0x10, // C -> S -> 其他：批次線段
     Clear          = 0x11, // C -> S -> 全員：清空畫布
@@ -30,15 +30,7 @@ enum class PacketType : quint8 {
     Word           = 0x31, // S -> 畫家：完整題目
     Tick           = 0x32, // S -> 全員：剩餘秒數
     RoundEnd       = 0x33, // S -> 全員：回合結束
-    GameEnd        = 0x34, // S -> 全員：遊戲總結算
-    ModeChange     = 0x40, // S -> 全員：自由白板 / 你畫我猜
-    Error          = 0x7F  // S -> C：錯誤訊息
-};
-
-// 遊戲模式
-enum class GameMode : quint8 {
-    FreeBoard = 0, // 自由白板（全員可畫）
-    DrawGuess = 1  // 你畫我猜（輪流作畫）
+    GameEnd        = 0x34  // S -> 全員：遊戲總結算
 };
 
 // 聊天訊息種類（用來區分底色）

@@ -22,7 +22,6 @@ public:
     // 畫布操作
     void clearCanvas();
     bool saveImage(const QString &filePath) const;
-    const QImage &image() const { return m_image; }
 
     // 供網路層呼叫：畫出別人傳來的批次線段
     void applyRemoteSegments(const QVector<Protocol::Segment> &segments,
