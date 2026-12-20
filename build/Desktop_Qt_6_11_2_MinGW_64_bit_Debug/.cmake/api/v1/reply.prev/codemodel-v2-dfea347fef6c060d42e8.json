@@ -1,0 +1,79 @@
+{
+	"configurations" : 
+	[
+		{
+			"directories" : 
+			[
+				{
+					"build" : ".",
+					"hasInstallRule" : true,
+					"jsonFile" : "directory-.-Debug-3660b9c0ff2c01454951.json",
+					"minimumCMakeVersion" : 
+					{
+						"string" : "3.16"
+					},
+					"projectIndex" : 0,
+					"source" : ".",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2
+					]
+				}
+			],
+			"name" : "Debug",
+			"projects" : 
+			[
+				{
+					"directoryIndexes" : 
+					[
+						0
+					],
+					"name" : "DrawGuess",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2
+					]
+				}
+			],
+			"targets" : 
+			[
+				{
+					"directoryIndex" : 0,
+					"id" : "DrawGuess::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-DrawGuess-Debug-7ea3243382306567bdd3.json",
+					"name" : "DrawGuess",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "DrawGuess_autogen::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-DrawGuess_autogen-Debug-ef8f90daac3dacda08d4.json",
+					"name" : "DrawGuess_autogen",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "DrawGuess_autogen_timestamp_deps::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-DrawGuess_autogen_timestamp_deps-Debug-2faec68f9b4631d619b8.json",
+					"name" : "DrawGuess_autogen_timestamp_deps",
+					"projectIndex" : 0
+				}
+			]
+		}
+	],
+	"kind" : "codemodel",
+	"paths" : 
+	{
+		"build" : "C:/Users/user/Desktop/DrawGuess/DrawGuess/build/Desktop_Qt_6_11_2_MinGW_64_bit_Debug",
+		"source" : "C:/Users/user/Desktop/DrawGuess/DrawGuess"
+	},
+	"version" : 
+	{
+		"major" : 2,
+		"minor" : 7
+	}
+}

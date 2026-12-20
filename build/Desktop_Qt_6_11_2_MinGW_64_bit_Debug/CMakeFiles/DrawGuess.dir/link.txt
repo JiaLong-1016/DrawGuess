@@ -1,0 +1,3 @@
+C:\Qt\Tools\CMake_64\bin\cmake.exe -E rm -f CMakeFiles\DrawGuess.dir/objects.a
+C:\Qt\Tools\mingw1310_64\bin\ar.exe qc CMakeFiles\DrawGuess.dir/objects.a @CMakeFiles\DrawGuess.dir\objects1.rsp
+C:\Qt\Tools\mingw1310_64\bin\g++.exe -g -mwindows -Wl,--whole-archive CMakeFiles\DrawGuess.dir/objects.a -Wl,--no-whole-archive -o DrawGuess.exe -Wl,--out-implib,libDrawGuess.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\DrawGuess.dir\linkLibs.rsp
