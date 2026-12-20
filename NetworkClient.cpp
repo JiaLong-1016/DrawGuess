@@ -101,7 +101,7 @@ void NetworkClient::onPacketReady(Protocol::PacketType type, const QByteArray &p
         QString senderName, text;
         quint8 kind = 0;
         in >> senderName >> text >> kind;
-        emit chatReceived(senderName, text, static_cast<Protocol::ChatKind>(kind));
+        emit chatReceived(senderName, text, Protocol::ChatKind(kind));
         break;
     }
     case Protocol::PacketType::RoundStart: {

@@ -1,5 +1,8 @@
 #pragma once
 
+// 通訊協定：伺服器和客戶端共用的常數、封包種類和資料結構。
+// 兩邊都 include 這個檔案，確保雙方對封包格式的理解一致。
+
 #include <QColor>
 #include <QDataStream>
 #include <QPoint>

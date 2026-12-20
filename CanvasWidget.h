@@ -1,5 +1,9 @@
 #pragma once
 
+// 畫布元件
+// 自己畫的線：先畫在本機的 QImage 上，再每 16 ms 把累積的線段一次交給網路層送出。
+// 別人畫的線：由網路層收到後呼叫 applyRemoteSegments() 畫上來。
+
 #include "Protocol.h"
 #include <QColor>
 #include <QImage>

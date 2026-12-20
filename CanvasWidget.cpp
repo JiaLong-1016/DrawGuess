@@ -4,6 +4,20 @@
 #include <QPainter>
 #include <QPen>
 
+// 把兩個點轉成要送出的線段；座標限制在畫布範圍內（滑鼠拖出畫布外也不會出錯）
+// static：只在這個檔案裡使用
+static Protocol::Segment makeSegment(const QPoint &p1, const QPoint &p2)
+{
+    const int maxX = Protocol::kCanvasWidth - 1;
+    const int maxY = Protocol::kCanvasHeight - 1;
+    Protocol::Segment seg;
+    seg.x1 = quint16(qBound(0, p1.x(), maxX));
+    seg.y1 = quint16(qBound(0, p1.y(), maxY));
+    seg.x2 = quint16(qBound(0, p2.x(), maxX));
+    seg.y2 = quint16(qBound(0, p2.y(), maxY));
+    return seg;
+}
+
 CanvasWidget::CanvasWidget(QWidget *parent)
     : QWidget(parent)
     , m_image(Protocol::kCanvasWidth, Protocol::kCanvasHeight, QImage::Format_ARGB32)
@@ -56,7 +70,7 @@ bool CanvasWidget::saveImage(const QString &filePath) const
 void CanvasWidget::applyRemoteSegments(const QVector<Protocol::Segment> &segments,
                                        const QColor &color, int width, bool eraser)
 {
-    for (const auto &seg : segments) {
+    for (const Protocol::Segment &seg : segments) {
         drawLocalSegment(QPoint(seg.x1, seg.y1), QPoint(seg.x2, seg.y2), color, width, eraser);
     }
 }
@@ -77,12 +91,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent *event)
 
     // 點一下也能畫出一個點
     drawLocalSegment(m_lastPoint, m_lastPoint, m_penColor, m_penWidth, m_eraserMode);
-    m_pendingSegments.append({
-        static_cast<quint16>(qBound(0, m_lastPoint.x(), Protocol::kCanvasWidth - 1)),
-        static_cast<quint16>(qBound(0, m_lastPoint.y(), Protocol::kCanvasHeight - 1)),
-        static_cast<quint16>(qBound(0, m_lastPoint.x(), Protocol::kCanvasWidth - 1)),
-        static_cast<quint16>(qBound(0, m_lastPoint.y(), Protocol::kCanvasHeight - 1))
-    });
+    m_pendingSegments.append(makeSegment(m_lastPoint, m_lastPoint));
 }
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent *event)
@@ -94,12 +103,7 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent *event)
     const QPoint currentPoint = event->position().toPoint();
     drawLocalSegment(m_lastPoint, currentPoint, m_penColor, m_penWidth, m_eraserMode);
 
-    m_pendingSegments.append({
-        static_cast<quint16>(qBound(0, m_lastPoint.x(), Protocol::kCanvasWidth - 1)),
-        static_cast<quint16>(qBound(0, m_lastPoint.y(), Protocol::kCanvasHeight - 1)),
-        static_cast<quint16>(qBound(0, currentPoint.x(), Protocol::kCanvasWidth - 1)),
-        static_cast<quint16>(qBound(0, currentPoint.y(), Protocol::kCanvasHeight - 1))
-    });
+    m_pendingSegments.append(makeSegment(m_lastPoint, currentPoint));
 
     m_lastPoint = currentPoint;
 
