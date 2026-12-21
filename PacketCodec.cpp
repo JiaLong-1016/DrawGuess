@@ -1,5 +1,6 @@
 #include "PacketCodec.h"
 #include <QDataStream>
+#include <QIODevice>
 
 PacketCodec::PacketCodec(QObject *parent)
     : QObject(parent)
