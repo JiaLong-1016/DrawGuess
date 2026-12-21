@@ -1,3 +1,0 @@
-# Hashes of file build rules.
-695dcbfb44daf360c12cd5a02378a467 CMakeFiles/DrawGuess_autogen
-39f78c9de666fd46924a7f34ce765d26 DrawGuess_autogen/timestamp

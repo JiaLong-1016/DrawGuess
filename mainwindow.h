@@ -1,5 +1,8 @@
 #pragma once
 
+// 主視窗：排版所有介面元件，並把「按鈕 / 畫布 / 網路」三者用 signal-slot 接起來。
+// 房主按「建立房間」時，同一個程式會同時啟動 GameServer，並用 NetworkClient 連到自己。
+
 #include <QMainWindow>
 #include "Protocol.h"
 
@@ -13,17 +16,12 @@ class QSlider;
 class QListWidget;
 class QTextBrowser;
 
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
-
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
-    ~MainWindow() override;
 
 private slots:
     void onHostClicked();
@@ -40,12 +38,18 @@ private slots:
     void onPlayerListReceived(const QVector<Protocol::PlayerInfo> &players);
     void onChatReceived(const QString &sender, const QString &text, Protocol::ChatKind kind);
 
+    // 遊戲流程（伺服器送來的通知）
+    void onRoundStarted(int round, int total, quint32 drawerId, const QString &hint, int timeLeft);
+    void onWordReceived(const QString &word);
+    void onTick(int timeLeft);
+    void onRoundEnded();
+    void onGameEnded();
+
 private:
     void setupUiLayout();
     void connectSignals();
     QString localIpAddress() const;
 
-    Ui::MainWindow *ui;
     GameServer *m_server;
     NetworkClient *m_client;
 

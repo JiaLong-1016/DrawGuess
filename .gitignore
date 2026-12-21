@@ -1,0 +1,4 @@
+# 編譯產物和 Qt Creator 個人設定，不放進 repo
+build/
+.qtcreator/
+*.user

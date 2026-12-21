@@ -1,5 +1,8 @@
 #pragma once
 
+// 網路客戶端（每個玩家都有一個，房主也是）
+// 負責：連線到伺服器、把畫筆 / 聊天打包送出，並把收到的封包轉成 signal 通知主視窗。
+
 #include "PacketCodec.h"
 #include "Protocol.h"
 #include <QColor>
@@ -12,7 +15,6 @@ public:
     explicit NetworkClient(QObject *parent = nullptr);
 
     void connectToServer(const QString &host, quint16 port, const QString &nickname);
-    void disconnectFromServer();
     bool isConnected() const { return m_socket.state() == QAbstractSocket::ConnectedState; }
     quint32 playerId() const { return m_playerId; }
 

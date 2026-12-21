@@ -21,11 +21,6 @@ void NetworkClient::connectToServer(const QString &host, quint16 port, const QSt
     m_socket.connectToHost(host, port);
 }
 
-void NetworkClient::disconnectFromServer()
-{
-    m_socket.disconnectFromHost();
-}
-
 void NetworkClient::sendStrokes(const QVector<Protocol::Segment> &segments,
                                 const QColor &color, int width, bool eraser)
 {
@@ -80,11 +75,9 @@ void NetworkClient::onPacketReady(Protocol::PacketType type, const QByteArray &p
     in.setVersion(Protocol::kStreamVersion);
 
     switch (type) {
-    case Protocol::PacketType::JoinAck: {
-        quint8 mode = 0;
-        in >> m_playerId >> mode;
+    case Protocol::PacketType::JoinAck:
+        in >> m_playerId;
         break;
-    }
     case Protocol::PacketType::PlayerList: {
         QVector<Protocol::PlayerInfo> list;
         in >> list;
@@ -108,7 +101,7 @@ void NetworkClient::onPacketReady(Protocol::PacketType type, const QByteArray &p
         QString senderName, text;
         quint8 kind = 0;
         in >> senderName >> text >> kind;
-        emit chatReceived(senderName, text, static_cast<Protocol::ChatKind>(kind));
+        emit chatReceived(senderName, text, Protocol::ChatKind(kind));
         break;
     }
     case Protocol::PacketType::RoundStart: {
