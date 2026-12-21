@@ -22,16 +22,36 @@ void NetworkClient::connectToServer(const QString &host, quint16 port, const QSt
 }
 
 void NetworkClient::sendStrokes(const QVector<Protocol::Segment> &segments,
-                                const QColor &color, int width, bool eraser)
+                                const QColor &color, int width, bool eraser, bool strokeEnd)
 {
-    if (!isConnected() || segments.isEmpty()) {
+    // 線段是空的但 strokeEnd 為真時仍要送：那是「這一筆畫完了」的通知，
+    // 對方要靠它把這一筆收尾，之後才能被復原。
+    if (!isConnected() || (segments.isEmpty() && !strokeEnd)) {
+        return;
+    }
+    // 還沒收到 JoinAck 就送的話 playerId 會是 0，而 0 在對方那裡代表「我自己畫的」，
+    // 他們的復原鍵就會去退到這一筆。寧可丟掉這幾毫秒的線，也不要把筆畫算錯人。
+    if (m_playerId == Protocol::kLocalOwnerId) {
         return;
     }
     QByteArray payload;
     QDataStream out(&payload, QIODevice::WriteOnly);
     out.setVersion(Protocol::kStreamVersion);
-    out << color << width << eraser << segments;
+    // 帶上自己的 playerId，收到的人才知道這些線段屬於誰的哪一筆（復原時要用）
+    out << m_playerId << color << width << eraser << strokeEnd << segments;
     m_socket.write(PacketCodec::encode(Protocol::PacketType::Stroke, payload));
+}
+
+void NetworkClient::sendUndo()
+{
+    if (!isConnected() || m_playerId == Protocol::kLocalOwnerId) {
+        return;
+    }
+    QByteArray payload;
+    QDataStream out(&payload, QIODevice::WriteOnly);
+    out.setVersion(Protocol::kStreamVersion);
+    out << m_playerId;
+    m_socket.write(PacketCodec::encode(Protocol::PacketType::Undo, payload));
 }
 
 void NetworkClient::sendClear()
@@ -85,16 +105,24 @@ void NetworkClient::onPacketReady(Protocol::PacketType type, const QByteArray &p
         break;
     }
     case Protocol::PacketType::Stroke: {
+        quint32 ownerId = 0;
         QColor color;
         int width = 8;
         bool eraser = false;
+        bool strokeEnd = false;
         QVector<Protocol::Segment> segments;
-        in >> color >> width >> eraser >> segments;
-        emit strokeReceived(segments, color, width, eraser);
+        in >> ownerId >> color >> width >> eraser >> strokeEnd >> segments;
+        emit strokeReceived(ownerId, segments, color, width, eraser, strokeEnd);
         break;
     }
     case Protocol::PacketType::Clear: {
         emit clearReceived();
+        break;
+    }
+    case Protocol::PacketType::Undo: {
+        quint32 ownerId = 0;
+        in >> ownerId;
+        emit undoReceived(ownerId);
         break;
     }
     case Protocol::PacketType::ChatBroadcast: {

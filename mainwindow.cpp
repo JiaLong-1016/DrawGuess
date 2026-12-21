@@ -6,6 +6,7 @@
 #include <QColorDialog>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -16,13 +17,26 @@
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
+// 題目框的三種樣式：沒在遊戲中、你是猜題的人（只看得到提示）、你是畫家（看得到答案）
+static const char *kWordStyleIdle =
+    "font-size:18px; color:#95a5a6; background:#f5f6f7;"
+    "border:1px dashed #cfd4d8; border-radius:8px; padding:6px 20px;";
+static const char *kWordStyleHint =
+    "font-size:24px; font-weight:bold; color:#2c3e50; background:#ecf0f1;"
+    "border:2px solid #bdc3c7; border-radius:8px; padding:6px 20px; letter-spacing:3px;";
+static const char *kWordStyleDrawer =
+    "font-size:26px; font-weight:bold; color:#ffffff; background:#2c3e50;"
+    "border:2px solid #f39c12; border-radius:8px; padding:6px 20px; letter-spacing:2px;";
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_server(new GameServer(this))
     , m_client(new NetworkClient(this))
 {
     setWindowTitle("多人連線互動白板 - DrawGuess");
-    setFixedSize(1280, 720);
+    // 不能用 setFixedSize，否則視窗沒辦法放大，也就進不了全螢幕
+    setMinimumSize(1120, 680);
+    resize(1280, 720);
 
     setupUiLayout();
     connectSignals();
@@ -39,12 +53,12 @@ void MainWindow::setupUiLayout()
     auto *topLayout = new QHBoxLayout();
     m_startGameBtn = new QPushButton("開始遊戲", this);
     m_startGameBtn->setEnabled(false); // 只有房主建立房間後可用
-    m_gameInfoLabel = new QLabel("自由白板模式", this);
-    m_gameInfoLabel->setStyleSheet("color: #f39c12; font-weight: bold;");
+    // 回合編號改放到畫布上方的資訊列，和題目擺在一起
+    m_gameInfoLabel = new QLabel("自由白板", this);
+    m_gameInfoLabel->setStyleSheet("color:#f39c12; font-size:15px; font-weight:bold;");
 
     topLayout->addWidget(m_startGameBtn);
     topLayout->addSpacing(8);
-    topLayout->addWidget(m_gameInfoLabel);
 
     m_statusLabel = new QLabel("● 未連線", this);
     m_statusLabel->setStyleSheet("color: #c0392b; font-weight: bold;");
@@ -64,6 +78,7 @@ void MainWindow::setupUiLayout()
     m_hostBtn = new QPushButton("建立房間", this);
     m_joinBtn = new QPushButton("加入房間", this);
     m_exportBtn = new QPushButton("匯出圖片", this);
+    m_fullscreenBtn = new QPushButton("全螢幕 (F11)", this);
 
     topLayout->addWidget(m_statusLabel);
     topLayout->addSpacing(12);
@@ -76,6 +91,7 @@ void MainWindow::setupUiLayout()
     topLayout->addWidget(m_hostBtn);
     topLayout->addWidget(m_joinBtn);
     topLayout->addStretch();
+    topLayout->addWidget(m_fullscreenBtn);
     topLayout->addWidget(m_exportBtn);
     rootLayout->addLayout(topLayout);
 
@@ -83,8 +99,28 @@ void MainWindow::setupUiLayout()
     auto *bodyLayout = new QHBoxLayout();
     bodyLayout->setSpacing(12);
 
-    // 左側：畫布 + 筆刷工具列
+    // 左側：回合資訊列 + 畫布 + 筆刷工具列
     auto *leftLayout = new QVBoxLayout();
+
+    // 回合資訊列：左邊第幾回合、中間題目（大字）、右邊倒數秒數
+    auto *infoLayout = new QHBoxLayout();
+    m_wordLabel = new QLabel("自由白板模式（尚未開始遊戲）", this);
+    m_wordLabel->setAlignment(Qt::AlignCenter);
+    m_wordLabel->setMinimumHeight(48);
+    m_wordLabel->setStyleSheet(kWordStyleIdle);
+
+    m_timerLabel = new QLabel(QString(), this);
+    m_timerLabel->setMinimumWidth(96);
+    m_timerLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_timerLabel->setStyleSheet("color:#c0392b; font-size:22px; font-weight:bold;");
+
+    infoLayout->addWidget(m_gameInfoLabel);
+    infoLayout->addStretch();
+    infoLayout->addWidget(m_wordLabel);
+    infoLayout->addStretch();
+    infoLayout->addWidget(m_timerLabel);
+    leftLayout->addLayout(infoLayout);
+
     m_canvas = new CanvasWidget(this);
     m_canvas->setStyleSheet("border: 1px solid #999;");
     leftLayout->addWidget(m_canvas, 0, Qt::AlignCenter);
@@ -119,6 +155,10 @@ void MainWindow::setupUiLayout()
 
     m_eraserBtn = new QPushButton("橡皮擦", this);
     m_eraserBtn->setCheckable(true);
+    m_undoBtn = new QPushButton("← 復原", this);
+    m_undoBtn->setShortcut(QKeySequence::Undo); // Ctrl+Z
+    m_undoBtn->setToolTip("退回上一筆（Ctrl+Z）");
+    m_undoBtn->setEnabled(false);
     m_clearBtn = new QPushButton("清空畫布", this);
 
     toolLayout->addSpacing(6);
@@ -127,9 +167,12 @@ void MainWindow::setupUiLayout()
     toolLayout->addWidget(m_widthLabel);
     toolLayout->addWidget(m_widthSlider);
     toolLayout->addStretch();
+    toolLayout->addWidget(m_undoBtn);
     toolLayout->addWidget(m_eraserBtn);
     toolLayout->addWidget(m_clearBtn);
     leftLayout->addLayout(toolLayout);
+    // 視窗放大 / 全螢幕時，多出來的高度留在下面，畫布和工具列維持在上方
+    leftLayout->addStretch();
     bodyLayout->addLayout(leftLayout, 7);
 
     // 右側：在線玩家 + 聊天室
@@ -167,6 +210,8 @@ void MainWindow::connectSignals()
     connect(m_colorBtn, &QPushButton::clicked, this, &MainWindow::onChooseColorClicked);
     connect(m_eraserBtn, &QPushButton::toggled, this, &MainWindow::onEraserToggled);
     connect(m_clearBtn, &QPushButton::clicked, this, &MainWindow::onClearClicked);
+    connect(m_undoBtn, &QPushButton::clicked, this, &MainWindow::onUndoClicked);
+    connect(m_fullscreenBtn, &QPushButton::clicked, this, &MainWindow::onToggleFullScreen);
     connect(m_sendBtn, &QPushButton::clicked, this, &MainWindow::onSendChatClicked);
     connect(m_chatInput, &QLineEdit::returnPressed, this, &MainWindow::onSendChatClicked);
 
@@ -179,6 +224,11 @@ void MainWindow::connectSignals()
     connect(m_canvas, &CanvasWidget::strokesReady, m_client, &NetworkClient::sendStrokes);
     connect(m_client, &NetworkClient::strokeReceived, m_canvas, &CanvasWidget::applyRemoteSegments);
     connect(m_client, &NetworkClient::clearReceived, m_canvas, &CanvasWidget::clearCanvas);
+    connect(m_client, &NetworkClient::undoReceived, m_canvas, &CanvasWidget::undoStrokeBy);
+    connect(m_canvas, &CanvasWidget::undoAvailabilityChanged, this, [this](bool canUndo) {
+        m_undoAvailable = canUndo;
+        updateUndoButton();
+    });
 
     // 連線與聊天狀態
     connect(m_client, &NetworkClient::connected, this, &MainWindow::onConnected);
@@ -258,6 +308,44 @@ void MainWindow::onClearClicked()
     m_client->sendClear();
 }
 
+void MainWindow::onUndoClicked()
+{
+    // 自己先退一筆；真的有退掉才通知其他人，避免送出沒意義的封包
+    if (m_canvas->undoLocalStroke()) {
+        m_client->sendUndo();
+    }
+}
+
+void MainWindow::onToggleFullScreen()
+{
+    if (isFullScreen()) {
+        showNormal();
+        m_fullscreenBtn->setText("全螢幕 (F11)");
+    } else {
+        showFullScreen();
+        m_fullscreenBtn->setText("離開全螢幕 (Esc)");
+    }
+}
+
+void MainWindow::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_F11) {
+        onToggleFullScreen();
+        return;
+    }
+    if (event->key() == Qt::Key_Escape && isFullScreen()) {
+        onToggleFullScreen();
+        return;
+    }
+    QMainWindow::keyPressEvent(event);
+}
+
+void MainWindow::updateUndoButton()
+{
+    // 能不能復原 = 現在輪到你畫（和「清空畫布」同一個條件）而且畫布上還有你的筆畫
+    m_undoBtn->setEnabled(m_clearBtn->isEnabled() && m_undoAvailable);
+}
+
 void MainWindow::onSendChatClicked()
 {
     const QString text = m_chatInput->text().trimmed();
@@ -327,22 +415,28 @@ void MainWindow::onRoundStarted(int round, int total, quint32 drawerId, const QS
     const bool isDrawer = (drawerId == m_client->playerId());
     m_canvas->setDrawingEnabled(isDrawer);
     m_clearBtn->setEnabled(isDrawer);
+    updateUndoButton();
     m_chatInput->setEnabled(!isDrawer);
     m_chatInput->setPlaceholderText(isDrawer ? "畫家不可輸入答案" : "輸入你的答案...");
 
-    // 秒數只顯示在視窗標題（每秒更新），這裡不放秒數以免顯示舊的數字
-    m_gameInfoLabel->setText(QString("第 %1/%2 回合 | 提示：%3").arg(round).arg(total).arg(hint));
+    m_gameInfoLabel->setText(QString("第 %1 / %2 回合").arg(round).arg(total));
+    // 猜題的人先看到提示；如果你是畫家，緊接著的 Word 封包會換成完整題目
+    m_wordLabel->setStyleSheet(kWordStyleHint);
+    m_wordLabel->setText(QString("提示：%1").arg(hint));
+    m_timerLabel->setText(QString("%1 秒").arg(timeLeft));
     setWindowTitle(QString("你畫我猜 - 剩餘 %1 秒").arg(timeLeft));
 }
 
 void MainWindow::onWordReceived(const QString &word)
 {
-    // 只有畫家會收到題目；接在回合資訊後面，不要蓋掉
-    m_gameInfoLabel->setText(m_gameInfoLabel->text() + QString(" | 【你是畫家】題目：%1").arg(word));
+    // 只有畫家會收到題目：整個框換成高對比的大字，一眼就看得到
+    m_wordLabel->setStyleSheet(kWordStyleDrawer);
+    m_wordLabel->setText(QString("✏ 你是畫家　題目：%1").arg(word));
 }
 
 void MainWindow::onTick(int timeLeft)
 {
+    m_timerLabel->setText(QString("%1 秒").arg(timeLeft));
     setWindowTitle(QString("你畫我猜 - 剩餘 %1 秒").arg(timeLeft));
 }
 
@@ -351,6 +445,8 @@ void MainWindow::onRoundEnded()
     // 回合結束到下一回合開始的 3 秒內，誰都不能畫
     m_canvas->setDrawingEnabled(false);
     m_clearBtn->setEnabled(false);
+    updateUndoButton();
+    m_timerLabel->clear();
 }
 
 void MainWindow::onGameEnded()
@@ -358,8 +454,12 @@ void MainWindow::onGameEnded()
     // 回到自由白板：大家都能畫、都能聊天
     m_canvas->setDrawingEnabled(true);
     m_clearBtn->setEnabled(true);
+    updateUndoButton();
     m_chatInput->setEnabled(true);
     m_chatInput->setPlaceholderText("輸入訊息按 Enter 發送...");
-    m_gameInfoLabel->setText("遊戲結束（自由白板）");
+    m_gameInfoLabel->setText("自由白板");
+    m_wordLabel->setStyleSheet(kWordStyleIdle);
+    m_wordLabel->setText("遊戲結束（自由白板模式）");
+    m_timerLabel->clear();
     setWindowTitle("多人連線互動白板 - DrawGuess");
 }

@@ -234,6 +234,7 @@ void GameServer::handlePacket(QTcpSocket *sender, Protocol::PacketType type, con
     }
     case Protocol::PacketType::Stroke:
     case Protocol::PacketType::Clear:
+    case Protocol::PacketType::Undo:
         // 遊戲中只有「回合進行中的畫家」能畫（回合之間的 3 秒誰都不能畫）
         if (m_inGame && !(m_inRound && sender == m_currentDrawer)) return;
         // 轉發給其他人；送出的人自己已經畫好 / 清空了
