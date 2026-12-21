@@ -19,8 +19,9 @@ public:
     quint32 playerId() const { return m_playerId; }
 
     void sendStrokes(const QVector<Protocol::Segment> &segments,
-                     const QColor &color, int width, bool eraser);
+                     const QColor &color, int width, bool eraser, bool strokeEnd);
     void sendClear();
+    void sendUndo();
     void sendChat(const QString &text);
 
 signals:
@@ -29,9 +30,10 @@ signals:
     void errorOccurred(const QString &msg);
 
     void playerListReceived(const QVector<Protocol::PlayerInfo> &players);
-    void strokeReceived(const QVector<Protocol::Segment> &segments,
-                        const QColor &color, int width, bool eraser);
+    void strokeReceived(quint32 ownerId, const QVector<Protocol::Segment> &segments,
+                        const QColor &color, int width, bool eraser, bool strokeEnd);
     void clearReceived();
+    void undoReceived(quint32 ownerId);
     void chatReceived(const QString &sender, const QString &text, Protocol::ChatKind kind);
 
     void roundStarted(int round, int totalRounds, quint32 drawerId, const QString &hint, int timeLeft);
