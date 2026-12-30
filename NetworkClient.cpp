@@ -1,165 +1,76 @@
 #include "NetworkClient.h"
-#include <QDataStream>
 
-NetworkClient::NetworkClient(QObject *parent)
-    : QObject(parent)
+// 把文字裡的換行與「|」換成空白，避免干擾文字協定的分隔符號
+static QString cleanText(QString text)
 {
-    connect(&m_socket, &QTcpSocket::connected, this, &NetworkClient::onSocketConnected);
-    connect(&m_socket, &QTcpSocket::disconnected, this, &NetworkClient::disconnected);
-    connect(&m_socket, &QTcpSocket::readyRead, this, &NetworkClient::onReadyRead);
-    connect(&m_socket, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
-        emit errorOccurred(m_socket.errorString());
+    return text.replace('\n', ' ').replace('\r', ' ').replace('|', ' ').trimmed();
+}
+
+NetworkClient::NetworkClient(QObject *parent) : QObject(parent)
+{
+    connect(&m_socket, &QTcpSocket::connected, this, [this]() {
+        sendRaw("JOIN|" + cleanText(m_nickname));           // 連上後第一件事：傳送暱稱
+        emit connected();
     });
-    connect(&m_codec, &PacketCodec::packetReady, this, &NetworkClient::onPacketReady);
+    connect(&m_socket, &QTcpSocket::disconnected, this, &NetworkClient::disconnected);
+    connect(&m_socket, &QTcpSocket::readyRead, this, [this]() {
+        while (m_socket.canReadLine())                      // 湊滿一整行（收到 \n）才取出解析
+            handleLine(QString::fromUtf8(m_socket.readLine()).trimmed());
+    });
+    connect(&m_socket, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError err) {
+        if (err != QAbstractSocket::RemoteHostClosedError)  // 房主正常關房不當成錯誤報紅字
+            emit errorOccurred(m_socket.errorString());
+    });
 }
 
 void NetworkClient::connectToServer(const QString &host, quint16 port, const QString &nickname)
 {
+    if (m_socket.state() != QAbstractSocket::UnconnectedState) m_socket.abort(); // 清掉殘留連線
     m_nickname = nickname;
-    m_codec.reset();
-    m_socket.setSocketOption(QAbstractSocket::LowDelayOption, 1);
-    m_socket.connectToHost(host, port);
+    m_playerId = 0;                                         // 重置舊編號
+    m_socket.setSocketOption(QAbstractSocket::LowDelayOption, 1); // 降低畫筆延遲
+    m_socket.connectToHost(host, port);                     // 發起 TCP 連線
 }
 
-void NetworkClient::sendStrokes(const QVector<Protocol::Segment> &segments,
-                                const QColor &color, int width, bool eraser, bool strokeEnd)
+void NetworkClient::disconnectFromServer()
 {
-    // 線段是空的但 strokeEnd 為真時仍要送：那是「這一筆畫完了」的通知，
-    // 對方要靠它把這一筆收尾，之後才能被復原。
-    if (!isConnected() || (segments.isEmpty() && !strokeEnd)) {
-        return;
-    }
-    // 還沒收到 JoinAck 就送的話 playerId 會是 0，而 0 在對方那裡代表「我自己畫的」，
-    // 他們的復原鍵就會去退到這一筆。寧可丟掉這幾毫秒的線，也不要把筆畫算錯人。
-    if (m_playerId == Protocol::kLocalOwnerId) {
-        return;
-    }
-    QByteArray payload;
-    QDataStream out(&payload, QIODevice::WriteOnly);
-    out.setVersion(Protocol::kStreamVersion);
-    // 帶上自己的 playerId，收到的人才知道這些線段屬於誰的哪一筆（復原時要用）
-    out << m_playerId << color << width << eraser << strokeEnd << segments;
-    m_socket.write(PacketCodec::encode(Protocol::PacketType::Stroke, payload));
+    m_playerId = 0;                                         // 清除玩家編號
+    if (m_socket.state() == QAbstractSocket::ConnectedState) m_socket.disconnectFromHost(); // 正常斷線
+    else if (m_socket.state() != QAbstractSocket::UnconnectedState) m_socket.abort();
 }
 
-void NetworkClient::sendUndo()
+void NetworkClient::sendLine(int x1, int y1, int x2, int y2, const QColor &color, int width)
 {
-    if (!isConnected() || m_playerId == Protocol::kLocalOwnerId) {
-        return;
-    }
-    QByteArray payload;
-    QDataStream out(&payload, QIODevice::WriteOnly);
-    out.setVersion(Protocol::kStreamVersion);
-    out << m_playerId;
-    m_socket.write(PacketCodec::encode(Protocol::PacketType::Undo, payload));
+    sendRaw(QString("LINE|%1|%2|%3|%4|%5|%6").arg(x1).arg(y1).arg(x2).arg(y2).arg(color.name()).arg(width));
 }
 
-void NetworkClient::sendClear()
-{
-    if (!isConnected()) {
-        return;
-    }
-    m_socket.write(PacketCodec::encode(Protocol::PacketType::Clear, {}));
-}
+void NetworkClient::sendClear() { sendRaw("CLEAR"); }
 
 void NetworkClient::sendChat(const QString &text)
 {
-    if (!isConnected() || text.trimmed().isEmpty()) {
-        return;
-    }
-    QByteArray payload;
-    QDataStream out(&payload, QIODevice::WriteOnly);
-    out.setVersion(Protocol::kStreamVersion);
-    out << text;
-    m_socket.write(PacketCodec::encode(Protocol::PacketType::Chat, payload));
+    const QString clean = cleanText(text);
+    if (!clean.isEmpty()) sendRaw("CHAT|" + clean);
 }
 
-void NetworkClient::onSocketConnected()
+void NetworkClient::sendRaw(const QString &msg)
 {
-    QByteArray payload;
-    QDataStream out(&payload, QIODevice::WriteOnly);
-    out.setVersion(Protocol::kStreamVersion);
-    out << m_nickname;
-    m_socket.write(PacketCodec::encode(Protocol::PacketType::Join, payload));
-    emit connected();
+    if (m_socket.state() == QAbstractSocket::ConnectedState)
+        m_socket.write((msg + "\n").toUtf8());              // 每條指令結尾補 \n 轉 UTF-8 送出
 }
 
-void NetworkClient::onReadyRead()
+void NetworkClient::handleLine(const QString &line)
 {
-    m_codec.feed(m_socket.readAll());
-}
+    const QStringList p = line.split('|');                  // 用「|」切開指令與各個欄位
+    if (p.isEmpty()) return;
+    const QString &cmd = p[0];
 
-void NetworkClient::onPacketReady(Protocol::PacketType type, const QByteArray &payload)
-{
-    QDataStream in(payload);
-    in.setVersion(Protocol::kStreamVersion);
-
-    switch (type) {
-    case Protocol::PacketType::JoinAck:
-        in >> m_playerId;
-        break;
-    case Protocol::PacketType::PlayerList: {
-        QVector<Protocol::PlayerInfo> list;
-        in >> list;
-        emit playerListReceived(list);
-        break;
-    }
-    case Protocol::PacketType::Stroke: {
-        quint32 ownerId = 0;
-        QColor color;
-        int width = 8;
-        bool eraser = false;
-        bool strokeEnd = false;
-        QVector<Protocol::Segment> segments;
-        in >> ownerId >> color >> width >> eraser >> strokeEnd >> segments;
-        emit strokeReceived(ownerId, segments, color, width, eraser, strokeEnd);
-        break;
-    }
-    case Protocol::PacketType::Clear: {
-        emit clearReceived();
-        break;
-    }
-    case Protocol::PacketType::Undo: {
-        quint32 ownerId = 0;
-        in >> ownerId;
-        emit undoReceived(ownerId);
-        break;
-    }
-    case Protocol::PacketType::ChatBroadcast: {
-        QString senderName, text;
-        quint8 kind = 0;
-        in >> senderName >> text >> kind;
-        emit chatReceived(senderName, text, Protocol::ChatKind(kind));
-        break;
-    }
-    case Protocol::PacketType::RoundStart: {
-        int round = 0, total = 0, timeLeft = 0;
-        quint32 drawerId = 0;
-        QString hint;
-        in >> round >> total >> drawerId >> hint >> timeLeft;
-        emit roundStarted(round, total, drawerId, hint, timeLeft);
-        break;
-    }
-    case Protocol::PacketType::Word: {
-        QString word;
-        in >> word;
-        emit wordReceived(word);
-        break;
-    }
-    case Protocol::PacketType::Tick: {
-        int timeLeft = 0;
-        in >> timeLeft;
-        emit tickReceived(timeLeft);
-        break;
-    }
-    case Protocol::PacketType::RoundEnd:
-        emit roundEnded();
-        break;
-    case Protocol::PacketType::GameEnd:
-        emit gameEnded();
-        break;
-
-    default:
-        break;
-    }
+    if (cmd == "ID" && p.size() >= 2)            m_playerId = p[1].toInt();
+    else if (cmd == "LIST")                      emit playerListReceived(p.mid(1)); // 取出所有玩家文字
+    else if (cmd == "LINE" && p.size() >= 7)     emit lineReceived(p[1].toInt(), p[2].toInt(), p[3].toInt(), p[4].toInt(), QColor(p[5]), p[6].toInt());
+    else if (cmd == "CLEAR")                     emit clearReceived();
+    else if (cmd == "MSG" && p.size() >= 2)      emit messageReceived(p[1]);
+    else if (cmd == "ROUND" && p.size() >= 6)    emit roundStarted(p[1].toInt(), p[2].toInt(), p[3].toInt(), p[4], p[5].toInt());
+    else if (cmd == "WORD" && p.size() >= 2)     emit wordReceived(p[1]);
+    else if (cmd == "TICK" && p.size() >= 2)     emit tickReceived(p[1].toInt());
+    else if (cmd == "END")                       emit gameEnded();
 }
