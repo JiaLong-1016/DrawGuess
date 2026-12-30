@@ -31,6 +31,7 @@ private:
     void setupUi();                                         // 建立畫面排版
     void connectSignals();                                  // 串接所有元件的 signal 與 slot
     void resetToIdle(const QString &banner);                // 恢復為自由白板狀態
+    QString localIp() const;                                // 取得本機區網 IPv4（方便朋友加入）
 
     GameServer *m_server;                                   // 本機伺服器（房主開房用）
     NetworkClient *m_client;                                // 網路客戶端（所有人都用）
