@@ -76,12 +76,17 @@ void MainWindow::setupUi()
     m_canvas->setStyleSheet("border:1px solid #999;");
     left->addWidget(m_canvas, 0, Qt::AlignCenter);
 
-    // 畫筆工具列（黑、紅、綠、藍 + 橡皮擦 + 清空畫布）
+    // 畫筆工具列（7 個基本顏色 + 橡皮擦 + 清空畫布）
     auto *tools = new QHBoxLayout();
-    const QList<QPair<QString, QColor>> colors = {{"黑", Qt::black}, {"紅", Qt::red}, {"綠", QColor(34,150,80)}, {"藍", QColor(30,120,220)}};
+    const QList<QPair<QString, QColor>> colors = {
+        {"黑", Qt::black}, {"紅", Qt::red}, {"橘", QColor(255,140,0)}, {"黃", QColor(235,190,0)},
+        {"綠", QColor(34,150,80)}, {"藍", QColor(30,120,220)}, {"紫", QColor(142,68,173)}
+    };
     for (const auto &item : colors) {
-        auto *btn = new QPushButton(item.first, this);      // 建立 4 個基本顏色按鈕
-        btn->setStyleSheet(QString("background:%1; color:white; font-weight:bold;").arg(item.second.name()));
+        auto *btn = new QPushButton(item.first, this);      // 建立 7 個基本顏色按鈕
+        btn->setFixedWidth(44);
+        btn->setStyleSheet(QString("background:%1; color:%2; font-weight:bold;")
+                               .arg(item.second.name(), item.first == "黃" ? "black" : "white")); // 黃底配黑字較清晰
         connect(btn, &QPushButton::clicked, this, [this, c = item.second]() { m_canvas->setPen(c, 6); });
         tools->addWidget(btn);
     }
