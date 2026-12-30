@@ -1,96 +1,65 @@
 #pragma once
 
-// 主視窗：排版所有介面元件，並把「按鈕 / 畫布 / 網路」三者用 signal-slot 接起來。
-// 房主按「建立房間」時，同一個程式會同時啟動 GameServer，並用 NetworkClient 連到自己。
+// 主視窗：負責介面排版，並透過 signal / slot 把按鈕、畫布、伺服器與客戶端串起來
 
-#include <QMainWindow>
 #include "Protocol.h"
+#include <QMainWindow>
 
 class CanvasWidget;
 class GameServer;
 class NetworkClient;
-class QKeyEvent;
 class QLabel;
 class QLineEdit;
+class QListWidget;
 class QPushButton;
 class QSlider;
-class QListWidget;
 class QTextBrowser;
 
-class MainWindow : public QMainWindow
-{
+class MainWindow : public QMainWindow {
     Q_OBJECT
-
 public:
     explicit MainWindow(QWidget *parent = nullptr);
 
 private slots:
-    void onHostClicked();
-    void onJoinClicked();
-    void onExportClicked();
-    void onChooseColorClicked();
-    void onEraserToggled(bool checked);
-    void onClearClicked();
-    void onUndoClicked();
-    void onToggleFullScreen();
-    void onSendChatClicked();
+    void onHostClicked();        // 建立房間（啟動伺服器並讓自己連進去）
+    void onJoinClicked();        // 加入別人開的房間
+    void onLeaveClicked();       // 離開房間（房主同時會關閉伺服器）
+    void onExportClicked();      // 匯出畫布圖片
+    void onChooseColorClicked(); // 開啟自訂顏色選取器
+    void onClearClicked();       // 清空畫布並通知所有人
+    void onUndoClicked();        // 復原自己的上一筆並通知所有人
+    void onSendChatClicked();    // 發送聊天或猜題答案
 
-    void onConnected();
-    void onDisconnected();
-    void onNetworkError(const QString &msg);
+    void onConnected();          // 連線成功後更新介面按鈕
+    void onDisconnected();       // 離開房間或斷線後重設回初始介面
     void onPlayerListReceived(const QVector<Protocol::PlayerInfo> &players);
     void onChatReceived(const QString &sender, const QString &text, Protocol::ChatKind kind);
 
-    // 遊戲流程（伺服器送來的通知）
+    // 伺服器送來的遊戲流程通知
     void onRoundStarted(int round, int total, quint32 drawerId, const QString &hint, int timeLeft);
     void onWordReceived(const QString &word);
-    void onTick(int timeLeft);
     void onRoundEnded();
     void onGameEnded();
 
-protected:
-    // F11 切換全螢幕、Esc 離開全螢幕
-    void keyPressEvent(QKeyEvent *event) override;
-
 private:
-    void setupUiLayout();
-    void connectSignals();
-    void updateUndoButton();
-    QString localIpAddress() const;
+    void setupUi();                                // 建立視窗元件與版面配置
+    void connectSignals();                         // 連接所有 signal 與 slot
+    void resetToIdle(const QString &wordBanner);   // 重設回自由白板狀態（遊戲結束與離房共用）
+    void updateUndoButton();                       // 同步更新復原按鈕是否可點
+    QString localIpAddress() const;                // 取得本機區域網路 IPv4（方便朋友連線）
 
-    GameServer *m_server;
-    NetworkClient *m_client;
+    GameServer *m_server;                          // 本機伺服器（開房時啟用）
+    NetworkClient *m_client;                       // 網路客戶端（房主與房客皆使用）
+    bool m_isHost = false;                         // 自己是否為目前房間的房主
+    bool m_undoAvailable = false;                  // 畫布上是否有自己的筆畫可復原
 
     // 頂部連線列
-    QLabel *m_statusLabel;
-    QLineEdit *m_nicknameEdit;
-    QLineEdit *m_ipEdit;
-    QLineEdit *m_portEdit;
-    QPushButton *m_hostBtn;
-    QPushButton *m_joinBtn;
-    QPushButton *m_exportBtn;
-    QPushButton *m_fullscreenBtn;
-
-    // 回合資訊列（題目要夠大、一眼就看得到）
-    QLabel *m_wordLabel;
-    QLabel *m_timerLabel;
-
-    // 左側畫布與工具列
-    CanvasWidget *m_canvas;
-    QSlider *m_widthSlider;
-    QLabel *m_widthLabel;
-    QPushButton *m_colorBtn;
-    QPushButton *m_eraserBtn;
-    QPushButton *m_undoBtn;
-    QPushButton *m_clearBtn;
-    bool m_undoAvailable = false; // 畫布上還有沒有自己的筆畫可以退
-
-    // 右側玩家列表與聊天室
-    QListWidget *m_playerList;
-    QTextBrowser *m_chatBrowser;
-    QLineEdit *m_chatInput;
-    QPushButton *m_sendBtn;
-    QPushButton *m_startGameBtn;
-    QLabel *m_gameInfoLabel;
-
+    QLabel *m_statusLabel, *m_gameInfoLabel, *m_wordLabel, *m_timerLabel, *m_widthLabel;
+    QLineEdit *m_nicknameEdit, *m_ipEdit, *m_portEdit, *m_chatInput;
+    QPushButton *m_startGameBtn, *m_hostBtn, *m_joinBtn, *m_leaveBtn, *m_exportBtn;
+    QPushButton *m_colorBtn, *m_eraserBtn, *m_undoBtn, *m_clearBtn, *m_sendBtn;
+    CanvasWidget *m_canvas;                        // 中央繪圖白板
+    QSlider *m_widthSlider;                        // 筆刷粗細拉桿
+    QListWidget *m_playerList;                     // 右上在線玩家與分數列表
+    QTextBrowser *m_chatBrowser;                   // 右下聊天室與系統訊息
 };

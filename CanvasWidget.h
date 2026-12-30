@@ -1,18 +1,9 @@
 #pragma once
 
-// 畫布元件
-// 自己畫的線：先畫在本機的 QImage 上，再每 16 ms 把累積的線段一次交給網路層送出。
-// 別人畫的線：由網路層收到後呼叫 applyRemoteSegments() 畫上來。
-//
-// 復原（Undo）：
-// 光有一張 QImage 沒辦法「退一步」，所以另外保留一份筆畫歷史。
-// 每一筆（按下到放開）記成一個 Stroke，復原時把該筆從歷史移除，再從底圖重畫全部。
-// 線段是每 16 ms 分批送出的，所以用 ownerId 把同一個人的批次串成一筆，
-// 並靠 strokeEnd 旗標知道這一筆畫完了。
+// 畫布元件：處理本機作畫、每 16ms 批次傳送線段、同步他人筆畫，以及「復原（Undo）」功能
 
 #include "Protocol.h"
 #include <QColor>
-#include <QHash>
 #include <QImage>
 #include <QPoint>
 #include <QTimer>
@@ -24,34 +15,23 @@ class CanvasWidget : public QWidget {
 public:
     explicit CanvasWidget(QWidget *parent = nullptr);
 
-    // 畫筆設定
-    void setPenColor(const QColor &color);
-    void setPenWidth(int width);
-    void setEraserMode(bool enabled);
-    void setDrawingEnabled(bool enabled);
+    void setPenColor(const QColor &color) { m_penColor = color; m_eraserMode = false; } // 設定顏色並關閉橡皮擦
+    void setPenWidth(int width)           { m_penWidth = qBound(1, width, 40); }        // 限制筆刷粗細 1~40px
+    void setEraserMode(bool enabled)      { m_eraserMode = enabled; }                   // 切換橡皮擦（畫白色）
+    void setDrawingEnabled(bool enabled);                                               // 鎖定或解鎖畫布
+    void clearCanvas();                                                                 // 清空畫布與復原紀錄
+    bool saveImage(const QString &path) const { return m_image.save(path); }            // 匯出目前畫布圖片
 
-    // 畫布操作
-    void clearCanvas();
-    bool saveImage(const QString &filePath) const;
-
-    // 復原自己的上一筆；有東西可以退才回傳 true（回傳值用來決定要不要通知其他人）
-    bool undoLocalStroke();
-    // 還有沒有自己的筆畫可以退（用來決定按鈕要不要變灰）
-    bool canUndoLocal() const;
-
-    // 供網路層呼叫：畫出別人傳來的批次線段
-    void applyRemoteSegments(quint32 ownerId, const QVector<Protocol::Segment> &segments,
-                             const QColor &color, int width, bool eraser, bool strokeEnd);
-    // 供網路層呼叫：某個人退了一筆
-    void undoStrokeBy(quint32 ownerId);
+    bool canUndoLocal() const { return findStroke(Protocol::kLocalOwnerId, true) >= 0; } // 是否有自己的筆畫可復原
+    bool undoLocalStroke();                                                              // 復原自己的上一筆
+    void undoStrokeBy(quint32 ownerId);                                                  // 復原指定玩家的上一筆
+    void applyRemoteSegments(quint32 ownerId, const QVector<Protocol::Segment> &segs,
+                             const QColor &color, int width, bool eraser, bool strokeEnd); // 畫出遠端傳來的線段
 
 signals:
-    // 每 16 ms 觸發一次，把累積的線段批次交給網路層送出
-    // strokeEnd = true 代表滑鼠已放開，這一筆到此結束
-    void strokesReady(const QVector<Protocol::Segment> &segments,
-                      const QColor &color, int width, bool eraser, bool strokeEnd);
-    // 可復原的筆畫數量改變時發出，讓主視窗更新「復原」按鈕
-    void undoAvailabilityChanged(bool canUndo);
+    void strokesReady(const QVector<Protocol::Segment> &segs,
+                      const QColor &color, int width, bool eraser, bool strokeEnd); // 批次送出線段給網路層
+    void undoAvailabilityChanged(bool canUndo);                                     // 通知主視窗更新復原按鈕
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -60,41 +40,32 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override;
 
 private:
-    // 一整筆畫（滑鼠按下到放開）
-    struct Stroke {
-        quint32 ownerId = Protocol::kLocalOwnerId;
-        QColor color = Qt::black;
-        int width = 8;
-        bool eraser = false;
-        QVector<Protocol::Segment> segments;
+    struct Stroke {                                   // 每一整筆（滑鼠按下到放開）的紀錄
+        quint32 ownerId = Protocol::kLocalOwnerId;    // 0 = 自己畫的，其餘為遠端玩家 ID
+        QColor color = Qt::black;                     // 筆刷顏色
+        int width = 8;                                // 筆刷粗細
+        bool eraser = false;                          // 是否為橡皮擦
+        bool finished = false;                        // 這一筆是否已放開滑鼠完成
+        QVector<Protocol::Segment> segments;          // 這一筆包含的所有線段
     };
 
-    void drawSegmentsOn(QImage &image, const Stroke &stroke);
-    void drawLocalSegment(const QPoint &p1, const QPoint &p2,
-                          const QColor &color, int width, bool eraser);
-    void flushPendingSegments(bool strokeEnd);
-
-    // 把線段加進某人「正在畫的那一筆」，必要時先開新的一筆
-    void appendToStroke(quint32 ownerId, const QVector<Protocol::Segment> &segments,
+    int findStroke(quint32 ownerId, bool finished) const; // 從尾端找某人最新一筆「進行中」或「已完成」的筆畫
+    void paintSegments(QImage &img, const QVector<Protocol::Segment> &segs,
+                       const QColor &color, int width, bool eraser); // 共用繪線函式
+    void flushPendingSegments(bool strokeEnd);            // 把暫存線段寫進歷史並送往網路層
+    void appendToStroke(quint32 ownerId, const QVector<Protocol::Segment> &segs,
                         const QColor &color, int width, bool eraser, bool strokeEnd);
-    void trimHistory();          // 歷史過長時把最舊的筆畫烤進底圖
-    void rebuildImage();         // 從底圖重畫所有歷史筆畫
-    void notifyUndoAvailability();
+    void notifyUndo();                                    // 可復原狀態改變時發出 signal
 
-    QImage m_image;              // 目前顯示的畫面
-    QImage m_baseImage;          // 已經不能復原的部分（重畫的起點）
-    QVector<Stroke> m_history;   // 還能復原的筆畫
-    QHash<quint32, int> m_openStrokes; // ownerId -> 該人正在畫的那一筆在 m_history 的位置
-    bool m_lastUndoAvailable = false;
+    QImage m_image;                                       // 畫面上實際顯示的圖
+    QImage m_baseImage;                                   // 超過上限被烤平的底圖（重畫起點）
+    QVector<Stroke> m_history;                            // 仍可復原的筆畫清單
+    bool m_lastUndo = false;                              // 上次通知的「可否復原」狀態
 
-    bool m_drawingEnabled = true;
-    bool m_isDrawing = false;
-    bool m_eraserMode = false;
+    bool m_drawingEnabled = true, m_isDrawing = false, m_eraserMode = false;
     QColor m_penColor = Qt::black;
     int m_penWidth = 8;
-    QPoint m_lastPoint;
-
-    // 16ms 批次傳送暫存區
-    QVector<Protocol::Segment> m_pendingSegments;
-    QTimer m_batchTimer;
+    QPoint m_lastPoint;                                   // 滑鼠上一個座標點
+    QVector<Protocol::Segment> m_pendingSegments;         // 等待每 16ms 批次送出的線段
+    QTimer m_batchTimer;                                  // 16ms 批次送出計時器
 };
