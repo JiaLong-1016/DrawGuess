@@ -8,6 +8,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QNetworkInterface>
 #include <QPushButton>
 #include <QTextBrowser>
 #include <QVBoxLayout>
@@ -75,12 +76,17 @@ void MainWindow::setupUi()
     m_canvas->setStyleSheet("border:1px solid #999;");
     left->addWidget(m_canvas, 0, Qt::AlignCenter);
 
-    // 畫筆工具列（黑、紅、綠、藍 + 橡皮擦 + 清空畫布）
+    // 畫筆工具列（7 個基本顏色 + 橡皮擦 + 清空畫布）
     auto *tools = new QHBoxLayout();
-    const QList<QPair<QString, QColor>> colors = {{"黑", Qt::black}, {"紅", Qt::red}, {"綠", QColor(34,150,80)}, {"藍", QColor(30,120,220)}};
+    const QList<QPair<QString, QColor>> colors = {
+        {"黑", Qt::black}, {"紅", Qt::red}, {"橘", QColor(255,140,0)}, {"黃", QColor(235,190,0)},
+        {"綠", QColor(34,150,80)}, {"藍", QColor(30,120,220)}, {"紫", QColor(142,68,173)}
+    };
     for (const auto &item : colors) {
-        auto *btn = new QPushButton(item.first, this);      // 建立 4 個基本顏色按鈕
-        btn->setStyleSheet(QString("background:%1; color:white; font-weight:bold;").arg(item.second.name()));
+        auto *btn = new QPushButton(item.first, this);      // 建立 7 個基本顏色按鈕
+        btn->setFixedWidth(44);
+        btn->setStyleSheet(QString("background:%1; color:%2; font-weight:bold;")
+                               .arg(item.second.name(), item.first == "黃" ? "black" : "white")); // 黃底配黑字較清晰
         connect(btn, &QPushButton::clicked, this, [this, c = item.second]() { m_canvas->setPen(c, 6); });
         tools->addWidget(btn);
     }
@@ -147,6 +153,21 @@ void MainWindow::connectSignals()
     connect(m_client, &NetworkClient::gameEnded, this, [this]() { resetToIdle("遊戲結束（自由白板模式）"); });
 }
 
+QString MainWindow::localIp() const
+{
+    QStringList ips;
+    for (const QNetworkInterface &ni : QNetworkInterface::allInterfaces()) {
+        if (!ni.flags().testFlag(QNetworkInterface::IsUp) || ni.flags().testFlag(QNetworkInterface::IsLoopBack))
+            continue;                                       // 只看已啟用且非 127.0.0.1 的網卡
+        for (const QNetworkAddressEntry &e : ni.addressEntries()) {
+            const QString ip = e.ip().toString();
+            if (e.ip().protocol() == QAbstractSocket::IPv4Protocol && !ip.startsWith("169.254."))
+                ip.startsWith("192.168.") ? ips.prepend(ip) : ips.append(ip); // 區網 192.168 優先放前面
+        }
+    }
+    return ips.isEmpty() ? "127.0.0.1" : ips.join(" / ");
+}
+
 void MainWindow::onHostClicked()
 {
     const quint16 port = m_portEdit->text().toUShort();
@@ -156,6 +177,7 @@ void MainWindow::onHostClicked()
     }
     m_isHost = true;                                        // 標記自己是房主
     m_client->connectToServer("127.0.0.1", port, m_nameEdit->text()); // 房主連到本機伺服器
+    m_chatBox->append(QString("系統：房間已建立，本機 IP：%1（Port %2）").arg(localIp()).arg(port));
 }
 
 void MainWindow::onJoinClicked()
@@ -182,7 +204,8 @@ void MainWindow::onSendChatClicked()
 
 void MainWindow::onConnected()
 {
-    m_statusLabel->setText("● 已連線");
+    const QString mainIp = localIp().section(" / ", 0, 0);  // 頂部只顯示主要區網 IP，避免多網卡爆版
+    m_statusLabel->setText(m_isHost ? QString("● 房主 (%1:%2)").arg(mainIp, m_portEdit->text()) : "● 已連線");
     m_statusLabel->setStyleSheet("color:#27ae60; font-weight:bold;");
     m_hostBtn->setEnabled(false);                           // 連線後停用建房與加房
     m_joinBtn->setEnabled(false);

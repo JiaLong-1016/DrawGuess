@@ -29,7 +29,7 @@
 | `CanvasWidget.h/.cpp` | 79 行 | 用一張 800×560 的 `QImage` 存畫面。滑鼠按下或拖曳時呼叫 `drawLine()` 先畫自己，再 `emit lineDrawn()` 送給網路層；橡皮擦其實就是設成白色 20px 粗筆。 |
 | `NetworkClient.h/.cpp` | 93 行 | 負責連上或離開房間。送出時把指令組成「`指令\|參數\n`」轉 UTF-8 寫進 `QTcpSocket`；收到時用 `canReadLine()` 每次讀一整行，再用 `split('\|')` 拆開轉成 signal 通知主視窗。 |
 | `GameServer.h/.cpp` | 188 行 | 房主啟動的伺服器。用單一清單 `QList<Player> m_players` 依加入順序存所有玩家；負責接收連線、轉發 `LINE/CLEAR`、輪流選畫家抽題、60 秒倒數、判斷猜中加分（猜中 +10、畫家 +5），以及房主離房時 `stop()` 關閉房間。 |
-| `mainwindow.h/.cpp` | 224 行 | 純介面排版與接線：`setupUi()` 排好頂部連線列、大字題目框、畫布、4 色＋橡皮擦＋清空、計分板與聊天室；`connectSignals()` 把所有按鈕、畫布與網路 signal 連起來。 |
+| `mainwindow.h/.cpp` | 247 行 | 純介面排版與接線：`setupUi()` 排好頂部連線列（含房主本機 IP 顯示）、大字題目框、畫布、7 色＋橡皮擦＋清空、計分板與聊天室；`connectSignals()` 把所有按鈕、畫布與網路 signal 連起來。 |
 
 ---
 
