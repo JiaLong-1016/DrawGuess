@@ -20,6 +20,12 @@ constexpr int kStrokeBatchIntervalMs = 16;        // 約 60 FPS 批次傳送
 constexpr int kMaxSegmentsPerPacket = 64;
 constexpr QDataStream::Version kStreamVersion = QDataStream::Qt_6_5;
 
+// 復原（Undo）相關
+// 伺服器分配的 playerId 從 1 開始，所以 0 可以安全地拿來代表「本機畫的筆畫」，
+// 這樣畫布不需要知道自己的 playerId 也能把自己和別人的筆畫分開。
+constexpr quint32 kLocalOwnerId = 0;
+constexpr int kMaxUndoHistory = 100; // 超過的最舊筆畫會烤進底圖，不再能復原
+
 // 封包類型代碼（1 byte）
 enum class PacketType : quint8 {
     Join           = 0x01, // C -> S：暱稱
@@ -27,6 +33,7 @@ enum class PacketType : quint8 {
     PlayerList     = 0x03, // S -> 全員：玩家列表
     Stroke         = 0x10, // C -> S -> 其他：批次線段
     Clear          = 0x11, // C -> S -> 全員：清空畫布
+    Undo           = 0x12, // C -> S -> 其他：復原送出者的上一筆
     Chat           = 0x20, // C -> S：聊天 / 猜題
     ChatBroadcast  = 0x21, // S -> 全員：廣播訊息
     RoundStart     = 0x30, // S -> 全員：回合開始（只含提示）

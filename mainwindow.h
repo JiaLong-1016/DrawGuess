@@ -9,6 +9,7 @@
 class CanvasWidget;
 class GameServer;
 class NetworkClient;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -30,6 +31,8 @@ private slots:
     void onChooseColorClicked();
     void onEraserToggled(bool checked);
     void onClearClicked();
+    void onUndoClicked();
+    void onToggleFullScreen();
     void onSendChatClicked();
 
     void onConnected();
@@ -45,9 +48,14 @@ private slots:
     void onRoundEnded();
     void onGameEnded();
 
+protected:
+    // F11 切換全螢幕、Esc 離開全螢幕
+    void keyPressEvent(QKeyEvent *event) override;
+
 private:
     void setupUiLayout();
     void connectSignals();
+    void updateUndoButton();
     QString localIpAddress() const;
 
     GameServer *m_server;
@@ -61,6 +69,11 @@ private:
     QPushButton *m_hostBtn;
     QPushButton *m_joinBtn;
     QPushButton *m_exportBtn;
+    QPushButton *m_fullscreenBtn;
+
+    // 回合資訊列（題目要夠大、一眼就看得到）
+    QLabel *m_wordLabel;
+    QLabel *m_timerLabel;
 
     // 左側畫布與工具列
     CanvasWidget *m_canvas;
@@ -68,7 +81,9 @@ private:
     QLabel *m_widthLabel;
     QPushButton *m_colorBtn;
     QPushButton *m_eraserBtn;
+    QPushButton *m_undoBtn;
     QPushButton *m_clearBtn;
+    bool m_undoAvailable = false; // 畫布上還有沒有自己的筆畫可以退
 
     // 右側玩家列表與聊天室
     QListWidget *m_playerList;
