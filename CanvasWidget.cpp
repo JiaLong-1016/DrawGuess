@@ -4,155 +4,68 @@
 #include <QPainter>
 #include <QPen>
 
-// 把兩點轉成線段並限制在畫布座標範圍內（避免滑鼠拖出邊界產生負值）
-static Protocol::Segment makeSegment(const QPoint &p1, const QPoint &p2)
+CanvasWidget::CanvasWidget(QWidget *parent)
+    : QWidget(parent), m_image(800, 560, QImage::Format_ARGB32)
 {
-    const int maxX = Protocol::kCanvasWidth - 1, maxY = Protocol::kCanvasHeight - 1;
-    return { quint16(qBound(0, p1.x(), maxX)), quint16(qBound(0, p1.y(), maxY)),
-             quint16(qBound(0, p2.x(), maxX)), quint16(qBound(0, p2.y(), maxY)) };
+    setFixedSize(800, 560);                                 // 固定 800x560，每台電腦座標才會對齊
+    m_image.fill(Qt::white);                                // 一開始填滿白色背景
 }
 
-CanvasWidget::CanvasWidget(QWidget *parent)
-    : QWidget(parent)
-    , m_image(Protocol::kCanvasWidth, Protocol::kCanvasHeight, QImage::Format_ARGB32)
-    , m_baseImage(Protocol::kCanvasWidth, Protocol::kCanvasHeight, QImage::Format_ARGB32)
+void CanvasWidget::setPen(const QColor &color, int width)
 {
-    setFixedSize(Protocol::kCanvasWidth, Protocol::kCanvasHeight); // 固定 800x560，所有電腦座標一致
-    m_image.fill(Qt::white);
-    m_baseImage.fill(Qt::white);
-    m_batchTimer.setInterval(Protocol::kStrokeBatchIntervalMs);    // 每 16ms 批次送出線段（約 60 FPS）
-    connect(&m_batchTimer, &QTimer::timeout, this, [this]() { flushPendingSegments(false); });
-    m_batchTimer.start();
+    m_color = color;                                        // 更新畫筆顏色
+    m_width = width;                                        // 更新畫筆粗細
 }
 
 void CanvasWidget::setDrawingEnabled(bool enabled)
 {
-    m_drawingEnabled = enabled;
-    if (!enabled && m_isDrawing) {                  // 畫到一半被鎖畫布（例如回合結束）：強制收尾這一筆
-        m_isDrawing = false;
-        flushPendingSegments(true);
-    }
-    m_pendingSegments.clear();
+    m_canDraw = enabled;                                    // 設定能不能畫
+    if (!enabled) m_drawing = false;                        // 被鎖住時立即停止作畫
 }
 
 void CanvasWidget::clearCanvas()
 {
-    m_image.fill(Qt::white);                        // 畫面刷白
-    m_baseImage.fill(Qt::white);                    // 底圖刷白
-    m_history.clear();                              // 清空復原歷史
-    update();
-    notifyUndo();
+    m_image.fill(Qt::white);                                // 整張圖刷白
+    update();                                               // 通知 Qt 重新顯示畫面
 }
 
-bool CanvasWidget::undoLocalStroke()
+void CanvasWidget::drawLine(int x1, int y1, int x2, int y2, const QColor &color, int width)
 {
-    if (!canUndoLocal()) return false;              // 沒有自己的筆畫可退
-    undoStrokeBy(Protocol::kLocalOwnerId);          // 退回自己的上一筆
-    return true;
-}
-
-void CanvasWidget::undoStrokeBy(quint32 ownerId)
-{
-    const int idx = findStroke(ownerId, true);      // 找這個玩家最新一筆「已完成」的筆畫
-    if (idx < 0) return;
-    m_history.removeAt(idx);                        // 從歷史清單移除該筆
-    m_image = m_baseImage;                          // 從底圖開始把剩下的筆畫全部重畫一次
-    for (const Stroke &s : m_history) paintSegments(m_image, s.segments, s.color, s.width, s.eraser);
-    update();
-    notifyUndo();
-}
-
-void CanvasWidget::applyRemoteSegments(quint32 ownerId, const QVector<Protocol::Segment> &segs,
-                                       const QColor &color, int width, bool eraser, bool strokeEnd)
-{
-    appendToStroke(ownerId, segs, color, width, eraser, strokeEnd); // 記進歷史（供對方復原用）
-    paintSegments(m_image, segs, color, width, eraser);             // 直接畫到畫面上
-    update();
+    QPainter painter(&m_image);                             // 在 QImage 上建立畫筆工具
+    painter.setRenderHint(QPainter::Antialiasing);          // 開啟反鋸齒讓線條滑順
+    painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); // 圓頭實線筆
+    painter.drawLine(x1, y1, x2, y2);                       // 畫出起點到終點的線段
+    update();                                               // 要求視窗重繪
 }
 
 void CanvasWidget::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
-    painter.drawImage(event->rect(), m_image, event->rect()); // 把暫存的 QImage 貼到視窗上
+    painter.drawImage(event->rect(), m_image, event->rect()); // 把暫存圖片貼到螢幕上
 }
 
 void CanvasWidget::mousePressEvent(QMouseEvent *event)
 {
-    if (!m_drawingEnabled || event->button() != Qt::LeftButton) return;
-    m_isDrawing = true;
-    m_lastPoint = event->position().toPoint();
-    const Protocol::Segment dot = makeSegment(m_lastPoint, m_lastPoint); // 單擊也能畫出一個圓點
-    paintSegments(m_image, {dot}, m_penColor, m_penWidth, m_eraserMode); // 先畫本機，避免網路延遲感
-    update();
-    m_pendingSegments.append(dot);
+    if (!m_canDraw || event->button() != Qt::LeftButton) return; // 不能畫或非左鍵就略過
+    m_drawing = true;
+    m_lastPoint = event->position().toPoint();              // 記下起點座標
+    int x = qBound(0, m_lastPoint.x(), 799), y = qBound(0, m_lastPoint.y(), 559); // 限制在畫布內
+    drawLine(x, y, x, y, m_color, m_width);                 // 單擊也能點出一個圓點
+    emit lineDrawn(x, y, x, y, m_color, m_width);           // 通知網路送給其他人
 }
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent *event)
 {
-    if (!m_drawingEnabled || !m_isDrawing || !(event->buttons() & Qt::LeftButton)) return;
-    const QPoint cur = event->position().toPoint();
-    const Protocol::Segment seg = makeSegment(m_lastPoint, cur);
-    paintSegments(m_image, {seg}, m_penColor, m_penWidth, m_eraserMode); // 即時畫在本機畫布
-    update();
-    m_pendingSegments.append(seg);
-    m_lastPoint = cur;
-    if (m_pendingSegments.size() >= Protocol::kMaxSegmentsPerPacket) flushPendingSegments(false); // 滿 64 段立刻送
+    if (!m_canDraw || !m_drawing) return;
+    QPoint cur = event->position().toPoint();               // 取得滑鼠目前位置
+    int x1 = qBound(0, m_lastPoint.x(), 799), y1 = qBound(0, m_lastPoint.y(), 559);
+    int x2 = qBound(0, cur.x(), 799),         y2 = qBound(0, cur.y(), 559);
+    drawLine(x1, y1, x2, y2, m_color, m_width);             // 先畫自己，畫面無延遲
+    emit lineDrawn(x1, y1, x2, y2, m_color, m_width);       // 同步傳給房間其他人
+    m_lastPoint = cur;                                      // 更新上一個點
 }
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (event->button() == Qt::LeftButton && m_isDrawing) {
-        m_isDrawing = false;
-        flushPendingSegments(true);                 // 放開滑鼠：送出剩餘線段並標記「這一筆結束」
-    }
-}
-
-int CanvasWidget::findStroke(quint32 ownerId, bool finished) const
-{
-    for (int i = m_history.size() - 1; i >= 0; --i) // 從最新往回找
-        if (m_history[i].ownerId == ownerId && m_history[i].finished == finished) return i;
-    return -1;
-}
-
-void CanvasWidget::paintSegments(QImage &img, const QVector<Protocol::Segment> &segs,
-                                 const QColor &color, int width, bool eraser)
-{
-    if (segs.isEmpty()) return;
-    QPainter painter(&img);
-    painter.setRenderHint(QPainter::Antialiasing);  // 開啟反鋸齒讓線條平滑
-    painter.setPen(QPen(eraser ? Qt::white : color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    for (const Protocol::Segment &s : segs) painter.drawLine(QPoint(s.x1, s.y1), QPoint(s.x2, s.y2));
-}
-
-void CanvasWidget::flushPendingSegments(bool strokeEnd)
-{
-    if (m_pendingSegments.isEmpty() && !strokeEnd) return; // 沒線段也沒結束就不送
-    appendToStroke(Protocol::kLocalOwnerId, m_pendingSegments, m_penColor, m_penWidth, m_eraserMode, strokeEnd);
-    emit strokesReady(m_pendingSegments, m_penColor, m_penWidth, m_eraserMode, strokeEnd); // 交給網路層送出
-    m_pendingSegments.clear();
-}
-
-void CanvasWidget::appendToStroke(quint32 ownerId, const QVector<Protocol::Segment> &segs,
-                                  const QColor &color, int width, bool eraser, bool strokeEnd)
-{
-    const int idx = findStroke(ownerId, false);     // 找此人「正在畫、尚未放開」的那一筆
-    if (idx < 0) {
-        if (segs.isEmpty()) return;                 // 空的結束通知不用開新筆
-        m_history.append({ownerId, color, width, eraser, strokeEnd, segs}); // 建立新筆畫
-    } else {
-        m_history[idx].segments += segs;            // 把新線段接到正在畫的那一筆後面
-        if (strokeEnd) m_history[idx].finished = true; // 標記這一筆已完成（之後才能復原）
-    }
-    while (m_history.size() > Protocol::kMaxUndoHistory) { // 超過 100 筆就把最舊的烤進底圖省記憶體
-        const Stroke &old = m_history.first();
-        paintSegments(m_baseImage, old.segments, old.color, old.width, old.eraser);
-        m_history.removeFirst();
-    }
-    notifyUndo();
-}
-
-void CanvasWidget::notifyUndo()
-{
-    const bool ok = canUndoLocal();
-    if (ok != m_lastUndo) { m_lastUndo = ok; emit undoAvailabilityChanged(ok); } // 狀態改變才通知主視窗
+    if (event->button() == Qt::LeftButton) m_drawing = false; // 放開左鍵結束作畫
 }
