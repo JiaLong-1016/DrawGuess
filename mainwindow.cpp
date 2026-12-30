@@ -160,8 +160,10 @@ void MainWindow::onHostClicked()
 
 void MainWindow::onJoinClicked()
 {
+    const quint16 port = m_portEdit->text().toUShort();
+    if (port == 0) { QMessageBox::warning(this, "錯誤", "請輸入正確的 Port（1～65535）！"); return; }
     m_isHost = false;                                       // 一般加入為房客
-    m_client->connectToServer(m_ipEdit->text().trimmed(), m_portEdit->text().toUShort(), m_nameEdit->text());
+    m_client->connectToServer(m_ipEdit->text().trimmed(), port, m_nameEdit->text());
 }
 
 void MainWindow::onLeaveClicked()
@@ -186,6 +188,7 @@ void MainWindow::onConnected()
     m_joinBtn->setEnabled(false);
     m_leaveBtn->setEnabled(true);                           // 啟用離開房間按鈕
     m_startBtn->setEnabled(m_isHost);                       // 只有房主能開始遊戲
+    m_canvas->clearCanvas();                                // 進房清空舊塗鴉，確保全員畫布一致
 }
 
 void MainWindow::onDisconnected()
@@ -206,6 +209,7 @@ void MainWindow::onDisconnected()
 void MainWindow::onRoundStarted(int round, int total, int drawerId, const QString &hint, int sec)
 {
     const bool isDrawer = (drawerId == m_client->playerId()); // 判斷本回合自己是不是畫家
+    m_canvas->setPen(Qt::black, 6);                         // 每回合預設切回黑筆，避免還停在橡皮擦
     m_canvas->setDrawingEnabled(isDrawer);                  // 只有畫家能畫與清空
     m_clearBtn->setEnabled(isDrawer);
     m_chatInput->setEnabled(!isDrawer);                     // 畫家不可打字（防劇透）

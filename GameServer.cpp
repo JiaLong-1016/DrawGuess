@@ -64,7 +64,10 @@ void GameServer::startNextRound()
     m_timeLeft = 60;                                        // 每回合 60 秒
     const Player &drawer = m_players[m_drawerTurn++ % m_players.size()]; // 依加入順序輪流當畫家
     m_drawer = drawer.socket;
-    m_word = m_words.at(QRandomGenerator::global()->bounded(m_words.size())); // 隨機抽一題
+    QString nextWord;
+    do { nextWord = m_words.at(QRandomGenerator::global()->bounded(m_words.size())); }
+    while (nextWord == m_word && m_words.size() > 1);       // 隨機抽題且避免連兩回合抽到同題
+    m_word = nextWord;
 
     broadcast("CLEAR");                                     // 新回合清空全員畫布
     sendPlayerList();                                       // 更新誰是 [畫家]
